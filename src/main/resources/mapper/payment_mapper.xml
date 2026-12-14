@@ -27,4 +27,53 @@
         )
     </insert>
 
+    <!-- 결제 단건 잠금 조회 (부분 환불 동시성 보호) -->
+    <select id="selectPaymentForUpdate" resultType="com.kedu.tago.payment.dto.PaymentDTO">
+        SELECT
+            payment_seq AS paymentSeq,
+            reservation_seq AS reservationSeq,
+            order_id AS orderId,
+            payment_key AS paymentKey,
+            amount,
+            COALESCE(refunded_amount, 0) AS refundedAmount,
+            status,
+            fail_reason AS failReason,
+            requested_at AS requestedAt,
+            approved_at AS approvedAt,
+            cancelled_at AS cancelledAt
+        FROM payment
+        WHERE payment_seq = #{paymentSeq}
+        FOR UPDATE
+    </select>
+
+    <!-- 레거시 데이터 호환: reservation_seq 기준 결제 잠금 조회 -->
+    <select id="selectPaymentByReservationSeqForUpdate" resultType="com.kedu.tago.payment.dto.PaymentDTO">
+        SELECT
+            payment_seq AS paymentSeq,
+            reservation_seq AS reservationSeq,
+            order_id AS orderId,
+            payment_key AS paymentKey,
+            amount,
+            COALESCE(refunded_amount, 0) AS refundedAmount,
+            status,
+            fail_reason AS failReason,
+            requested_at AS requestedAt,
+            approved_at AS approvedAt,
+            cancelled_at AS cancelledAt
+        FROM payment
+        WHERE reservation_seq = #{reservationSeq}
+        ORDER BY payment_seq DESC
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <!-- 부분/전액 환불 반영 -->
+    <update id="updatePaymentRefund">
+        UPDATE payment
+        SET refunded_amount = #{refundedAmount},
+            status = #{status},
+            cancelled_at = CASE WHEN #{status} = 'CANCELLED' THEN NOW() ELSE cancelled_at END
+        WHERE payment_seq = #{paymentSeq}
+    </update>
+
 </mapper>

@@ -40,6 +40,7 @@
             member_id AS memberId,
             schedule_seq AS scheduleSeq,
             seat_seq AS seatSeq,
+            payment_seq AS paymentSeq,
             car_no AS carNo,
             seat_no AS seatNo,
             seat_grade AS seatGrade,
@@ -84,6 +85,10 @@
             r.total_price AS totalPrice,
             r.status,
             p.order_id AS ticketNumber,
+            p.payment_seq AS paymentSeq,
+            p.status AS paymentStatus,
+            p.amount AS paidAmount,
+            COALESCE(p.refunded_amount, 0) AS refundedAmount,
             r.reserved_at AS reservedAt,
             r.expires_at AS expiresAt,
             r.confirmed_at AS confirmedAt
@@ -93,9 +98,22 @@
         LEFT JOIN station ds ON s.depplacename = ds.nodeid
         LEFT JOIN station as2 ON s.arrplacename = as2.nodeid
         LEFT JOIN seat st ON r.seat_seq = st.seat_seq
-        LEFT JOIN payment p ON r.reservation_seq = p.reservation_seq AND p.status = 'APPROVED'
+        LEFT JOIN payment p ON (
+            r.payment_seq = p.payment_seq
+            OR (r.payment_seq IS NULL AND r.reservation_seq = p.reservation_seq)
+        )
         WHERE r.member_id = #{memberId}
         ORDER BY r.reserved_at DESC
     </select>
+
+    <!-- 다좌석·왕복 결제 시 모든 예약 행에 payment_seq 일괄 연결 -->
+    <update id="updateReservationPaymentSeq">
+        UPDATE reservation
+        SET payment_seq = #{paymentSeq}
+        WHERE reservation_seq IN
+        <foreach collection="reservationSeqs" item="seq" open="(" separator="," close=")">
+            #{seq}
+        </foreach>
+    </update>
 
 </mapper>

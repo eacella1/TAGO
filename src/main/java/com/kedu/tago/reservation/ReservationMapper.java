@@ -26,4 +26,10 @@ public interface ReservationMapper {
 
     /** 회원의 승차권 목록 조회 */
     List<MyTicketResponseDTO> selectMyReservations(@Param("memberId") String memberId);
+
+    /** 다좌석·왕복 결제 시 모든 예약 행에 payment_seq 연결 */
+    int updateReservationPaymentSeq(
+            @Param("reservationSeqs") List<Long> reservationSeqs,
+            @Param("paymentSeq") Long paymentSeq
+    );
 }

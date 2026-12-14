@@ -206,6 +206,7 @@ public class PaymentService {
             });
             payment.setReservationSeq(ids.get(0));
             paymentMapper.insertPayment(payment);
+            reservationMapper.updateReservationPaymentSeq(ids, payment.getPaymentSeq());
             // 커밋이 끝난 뒤에만 실행된다 (PaymentConfirmedListener)
             holds.forEach((scheduleSeq, seats) ->
                     eventPublisher.publishEvent(new PaymentConfirmedEvent(scheduleSeq, memberId, seats)));
