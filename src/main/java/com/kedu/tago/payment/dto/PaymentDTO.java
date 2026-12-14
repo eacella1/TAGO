@@ -17,6 +17,7 @@ public class PaymentDTO {
     private String orderId;
     private String paymentKey;
     private Integer amount;
+    private Integer refundedAmount;
     private String status;
     private String failReason;
     private LocalDateTime requestedAt;

@@ -26,6 +26,10 @@ public class MyTicketResponseDTO {
     private Integer totalPrice;
     private String status;
     private String ticketNumber;
+    private Long paymentSeq;
+    private String paymentStatus;
+    private Integer paidAmount;
+    private Integer refundedAmount;
     private LocalDateTime reservedAt;
     private LocalDateTime expiresAt;
     private LocalDateTime confirmedAt;

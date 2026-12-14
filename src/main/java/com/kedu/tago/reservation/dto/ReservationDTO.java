@@ -16,6 +16,7 @@ public class ReservationDTO {
     private String memberId;
     private Long scheduleSeq;
     private Long seatSeq;
+    private Long paymentSeq;
     private Integer carNo;
     private String seatNo;
     private String seatGrade;
