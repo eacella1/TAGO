@@ -2,6 +2,8 @@ package com.kedu.tago.reservation;
 
 import com.kedu.tago.common.exception.ApiException;
 import com.kedu.tago.common.exception.ErrorCode;
+import com.kedu.tago.payment.PaymentMapper;
+import com.kedu.tago.payment.dto.PaymentDTO;
 import com.kedu.tago.queue.QueuePassService;
 import com.kedu.tago.reservation.dto.MyTicketResponseDTO;
 import com.kedu.tago.reservation.dto.ReservationDTO;
@@ -43,6 +45,7 @@ public class ReservationService {
     private final SeatTemplateGenerator seatTemplateGenerator;
     private final QueuePassService queuePassService;
     private final SeatHoldService seatHoldService;
+    private final PaymentMapper paymentMapper;
 
     /** 좌석 선점 (Redis held 키, DB 에는 쓰지 않음. 확정은 결제 시점) */
     public ReservationResponseDTO holdSeats(ReservationRequestDTO request, String memberId, String queueToken) {
@@ -168,7 +171,7 @@ public class ReservationService {
         return sorted;
     }
 
-    /** 예매 취소 및 좌석 반환 */
+    /** 예매 취소, 좌석 반환 및 부분/전액 환불 정산 */
     @Transactional
     public void cancelReservation(Long reservationSeq, String memberId) {
         ReservationDTO reservation = reservationMapper.selectReservationById(reservationSeq);
@@ -184,6 +187,14 @@ public class ReservationService {
             throw new ApiException(ErrorCode.RESERVATION_ALREADY_CANCELLED);
         }
 
+        if (reservation.getScheduleSeq() != null) {
+            ScheduleResponseDTO schedule = scheduleService.getScheduleDetail(reservation.getScheduleSeq());
+            if (schedule != null && schedule.getDepPlandTime() != null
+                    && !schedule.getDepPlandTime().isAfter(LocalDateTime.now(KST))) {
+                throw new ApiException(ErrorCode.BAD_REQUEST, "이미 출발한 열차의 승차권은 취소할 수 없습니다.");
+            }
+        }
+
         // 1. 예매 상태를 취소로 조건부 전이 (이미 취소되지 않은 경우에만)
         int updated = reservationMapper.updateReservationStatus(reservationSeq, "CANCELLED", "USER_CANCEL");
         if (updated == 0) {
@@ -195,13 +206,32 @@ public class ReservationService {
             seatMapper.deleteSeatBySeq(reservation.getSeatSeq());
         }
 
-        // 3. 대기열 슬롯 반납
+        // 3. 연결된 결제 내역에 부분/전액 환불 반영
+        applyRefund(reservation);
+
+        // 4. 대기열 슬롯 반납
         queuePassService.releaseSlot(reservation.getScheduleSeq(), memberId);
 
-        // 4. 트랜잭션 커밋 후 실시간 SSE 복구 알림
+        // 5. 트랜잭션 커밋 후 실시간 SSE 복구 알림
         if (reservation.getScheduleSeq() != null && reservation.getCarNo() != null && reservation.getSeatNo() != null) {
             broadcastAfterCommit(reservation.getScheduleSeq(), reservation.getCarNo(), reservation.getSeatNo(), "AVAILABLE");
         }
+    }
+
+    private void applyRefund(ReservationDTO reservation) {
+        PaymentDTO payment = reservation.getPaymentSeq() != null
+                ? paymentMapper.selectPaymentForUpdate(reservation.getPaymentSeq())
+                : paymentMapper.selectPaymentByReservationSeqForUpdate(reservation.getReservationSeq());
+        if (payment == null || payment.getAmount() == null || payment.getAmount() <= 0) {
+            return;
+        }
+        int refundAmount = reservation.getTotalPrice() != null ? Math.max(0, reservation.getTotalPrice()) : 0;
+        int prevRefunded = payment.getRefundedAmount() != null ? payment.getRefundedAmount() : 0;
+        int nextRefunded = Math.min(payment.getAmount(), prevRefunded + refundAmount);
+        String nextStatus = nextRefunded >= payment.getAmount() ? "CANCELLED" : "PARTIAL_CANCELLED";
+        paymentMapper.updatePaymentRefund(payment.getPaymentSeq(), nextRefunded, nextStatus);
+        log.info("[Refund] 예매={}, 결제={}, 환불누적={}/{} ({})",
+                reservation.getReservationSeq(), payment.getPaymentSeq(), nextRefunded, payment.getAmount(), nextStatus);
     }
 
     /** 내 예매 목록 조회 */
