@@ -69,6 +69,10 @@ const parseTicket = (item) => {
     hasRealTicketNumber: Boolean(item.ticketNumber),
     ticketNumber: item.ticketNumber || `T-${String(item.reservationSeq || '').padStart(8, '0')}`,
     status: item.status || 'CONFIRMED',
+    paymentStatus: item.paymentStatus || 'APPROVED',
+    paidAmount: item.paidAmount ?? rawPrice,
+    refundedAmount: item.refundedAmount ?? 0,
+    seatItems: [{ reservationSeq: item.reservationSeq, seatNo: item.seatNo || '-', price: rawPrice }],
   };
 };
 
@@ -88,6 +92,7 @@ const groupTickets = (rawList) => {
     } else {
       const group = map.get(key);
       group.reservationSeqs.push(t.reservationSeq);
+      group.seatItems.push(...t.seatItems);
       if (t.seatNo && t.seatNo !== '-' && !group.seats.includes(t.seatNo)) {
         group.seats.push(t.seatNo);
       }
@@ -210,9 +215,42 @@ export default function MyPage() {
     }
   };
 
+  const handleCancelSingleSeat = async (ticket, seatItem) => {
+    const ok = await dialog.confirm(
+      `[${ticket.trainName} / ${ticket.car} ${seatItem.seatNo}] 좌석만 부분 반환하시겠습니까?\n환불 예정 금액: ${Number(seatItem.price || 0).toLocaleString()}원`,
+      {
+        title: '좌석 부분 반환',
+        confirmLabel: '부분 반환하기',
+        cancelLabel: '닫기',
+        danger: true,
+      }
+    );
+    if (!ok) return;
+
+    try {
+      await client.post(`/reservation/${seatItem.reservationSeq}/cancel`);
+      notify.success(`${ticket.car} ${seatItem.seatNo} 좌석이 부분 반환되었습니다.`);
+      await fetchMyTickets();
+    } catch (error) {
+      console.error('좌석 부분 반환 에러:', error);
+      dialog.alert(error.response?.data?.message || '좌석 부분 반환에 실패했습니다. 다시 시도해 주세요.', {
+        title: '부분 반환 실패',
+        tone: 'error',
+      });
+    }
+  };
+
   const handleShowReceipt = (ticket) => {
+    const payLabel =
+      ticket.paymentStatus === 'CANCELLED'
+        ? '전액 환불'
+        : ticket.paymentStatus === 'PARTIAL_CANCELLED'
+          ? '부분 환불'
+          : '결제 완료';
+    const refundLine =
+      ticket.refundedAmount > 0 ? `\n환불금액: ${Number(ticket.refundedAmount).toLocaleString()}원` : '';
     dialog.alert(
-      `승차권: ${ticket.ticketNumber}\n열차: ${ticket.trainName}\n구간: ${ticket.depStation} -> ${ticket.arrStation}\n좌석: ${ticket.car} ${ticket.seat}\n결제금액: ${ticket.price}`,
+      `승차권: ${ticket.ticketNumber}\n열차: ${ticket.trainName}\n구간: ${ticket.depStation} -> ${ticket.arrStation}\n좌석: ${ticket.car} ${ticket.seat}\n결제상태: ${payLabel}\n결제금액: ${ticket.price}${refundLine}`,
       { title: '영수증 정보' }
     );
   };
@@ -651,6 +689,30 @@ export default function MyPage() {
                                 <dt>매수</dt>
                                 <dd className="num">{ticket.reservationSeqs.length}매</dd>
                               </div>
+                              {ticket.refundedAmount > 0 && (
+                                <div className="kv__row">
+                                  <dt>누적 환불</dt>
+                                  <dd className="num">{Number(ticket.refundedAmount).toLocaleString()}원</dd>
+                                </div>
+                              )}
+                              {ticket.status !== 'CANCELLED' && ticket.seatItems?.length > 1 && (
+                                <div className="kv__row">
+                                  <dt>개별 좌석 반환</dt>
+                                  <dd style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                    {ticket.seatItems.map((si) => (
+                                      <button
+                                        key={si.reservationSeq}
+                                        type="button"
+                                        className="ui-btn ui-btn--neutral"
+                                        style={{ padding: '4px 10px', fontSize: '12px' }}
+                                        onClick={() => handleCancelSingleSeat(ticket, si)}
+                                      >
+                                        {si.seatNo} 반환
+                                      </button>
+                                    ))}
+                                  </dd>
+                                </div>
+                              )}
                             </dl>
                             <div className="tk__actions">
                               <button type="button" className="ui-btn ui-btn--neutral" onClick={() => handleShowReceipt(ticket)}>
