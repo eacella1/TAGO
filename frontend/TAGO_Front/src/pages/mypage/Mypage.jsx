@@ -70,6 +70,9 @@ const parseTicket = (item) => {
     ticketNumber: item.ticketNumber || `T-${String(item.reservationSeq || '').padStart(8, '0')}`,
     status: item.status || 'CONFIRMED',
     paymentStatus: item.paymentStatus || 'APPROVED',
+    // 결제 단위 금액: paidAmount = 결제 원금(payment.amount), refundedAmount = 누적 환불액(payment.refunded_amount)
+    paymentSeq: item.paymentSeq ?? null,
+    paymentSeqs: item.paymentSeq != null ? [item.paymentSeq] : [],
     paidAmount: item.paidAmount ?? rawPrice,
     refundedAmount: item.refundedAmount ?? 0,
     seatItems: [{ reservationSeq: item.reservationSeq, seatNo: item.seatNo || '-', price: rawPrice }],
@@ -97,6 +100,12 @@ const groupTickets = (rawList) => {
         group.seats.push(t.seatNo);
       }
       group.rawPrice += t.rawPrice;
+      // 같은 결제(paymentSeq)를 공유하는 좌석은 결제 금액을 한 번만 더한다
+      if (t.paymentSeq == null || !group.paymentSeqs.includes(t.paymentSeq)) {
+        if (t.paymentSeq != null) group.paymentSeqs.push(t.paymentSeq);
+        group.paidAmount += t.paidAmount;
+        group.refundedAmount += t.refundedAmount;
+      }
       if (!group.hasRealTicketNumber && t.hasRealTicketNumber) {
         group.hasRealTicketNumber = true;
         group.ticketNumber = t.ticketNumber;
@@ -250,7 +259,7 @@ export default function MyPage() {
     const refundLine =
       ticket.refundedAmount > 0 ? `\n환불금액: ${Number(ticket.refundedAmount).toLocaleString()}원` : '';
     dialog.alert(
-      `승차권: ${ticket.ticketNumber}\n열차: ${ticket.trainName}\n구간: ${ticket.depStation} -> ${ticket.arrStation}\n좌석: ${ticket.car} ${ticket.seat}\n결제상태: ${payLabel}\n결제금액: ${ticket.price}${refundLine}`,
+      `승차권: ${ticket.ticketNumber}\n열차: ${ticket.trainName}\n구간: ${ticket.depStation} -> ${ticket.arrStation}\n좌석: ${ticket.car} ${ticket.seat}\n결제상태: ${payLabel}\n결제금액: ${Number(ticket.paidAmount).toLocaleString()}원${refundLine}`,
       { title: '영수증 정보' }
     );
   };
